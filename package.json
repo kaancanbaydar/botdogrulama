@@ -1,11 +1,21 @@
 {
-  "name": "botdogrulama",
+  "name": "discord-verification-bot",
   "version": "1.0.0",
-  "description": "Discord Bot Doğrulama - Interactions Endpoint, Linked Roles, ToS & Privacy Policy",
+  "description": "Discord verification bot server: interactions endpoint, linked roles verification, terms of service and privacy policy pages",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node --watch server.js",
+    "register": "node register-metadata.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "author": "Kaan Can Baydar",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kaancanbaydar/discord-verification-bot.git"
   },
   "dependencies": {
     "express": "^4.18.2",

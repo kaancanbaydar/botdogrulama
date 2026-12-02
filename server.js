@@ -8,21 +8,22 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // ─────────────────────────────────────────────────────────
-// 1) ETKİLEŞİM BİTİŞ NOKTASI (Interactions Endpoint)
-//    Discord Developer Portal → URL: https://senin-domain.com/interactions
+// 1) INTERACTIONS ENDPOINT
+//    Discord Developer Portal → Interactions Endpoint URL:
+//    https://your-domain.com/interactions
 // ─────────────────────────────────────────────────────────
 app.post('/interactions',
   verifyKeyMiddleware(process.env.DISCORD_PUBLIC_KEY),
   (req, res) => {
     const interaction = req.body;
 
-    // PING - Discord doğrulama kontrolü
+    // PING - Discord's endpoint verification check
     if (interaction.type === InteractionType.PING) {
-      console.log('✅ Discord PING doğrulaması başarılı!');
+      console.log('✅ Discord PING verification succeeded');
       return res.json({ type: InteractionResponseType.PONG });
     }
 
-    // APPLICATION_COMMAND - Slash komutları
+    // APPLICATION_COMMAND - slash commands
     if (interaction.type === InteractionType.APPLICATION_COMMAND) {
       const { name } = interaction.data;
 
@@ -32,7 +33,7 @@ app.post('/interactions',
             type: InteractionResponseType.CHANNEL_MESSAGE_WITH_SOURCE,
             data: {
               content: '✅ Doğrulama başarılı! Hoş geldin.',
-              flags: 64, // Ephemeral (sadece kullanıcıya görünür)
+              flags: 64, // Ephemeral (visible only to the invoking user)
             },
           });
 
@@ -56,7 +57,7 @@ app.post('/interactions',
       }
     }
 
-    // MESSAGE_COMPONENT - Buton/Select menü etkileşimleri
+    // MESSAGE_COMPONENT - button / select menu interactions
     if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
       const customId = interaction.data.custom_id;
 
@@ -82,42 +83,68 @@ app.post('/interactions',
       });
     }
 
-    return res.status(400).json({ error: 'Bilinmeyen etkileşim türü' });
+    return res.status(400).json({ error: 'Unknown interaction type' });
   }
 );
 
 // ─────────────────────────────────────────────────────────
-// 2) BAĞLI ROLLER DOĞRULAMA (Linked Roles Verification)
-//    Discord Developer Portal → URL: https://senin-domain.com/linked-role
+// 2) LINKED ROLES VERIFICATION
+//    Discord Developer Portal → Linked Roles Verification URL:
+//    https://your-domain.com/linked-role
 // ─────────────────────────────────────────────────────────
 
-// OAuth2 ile doğrulama başlat
+// Minimal cookie reader so we don't need an extra dependency.
+function readCookie(req, name) {
+  const header = req.headers.cookie || '';
+  for (const part of header.split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    if (key === name) return decodeURIComponent(rest.join('='));
+  }
+  return null;
+}
+
+const redirectUri = () =>
+  process.env.DISCORD_REDIRECT_URI || `${process.env.BASE_URL}/linked-role/callback`;
+
+// Start the OAuth2 flow
 app.get('/linked-role', (req, res) => {
   const state = crypto.randomUUID();
 
   const params = new URLSearchParams({
     client_id: process.env.DISCORD_APP_ID,
-    redirect_uri: process.env.DISCORD_REDIRECT_URI || `${process.env.BASE_URL}/linked-role/callback`,
+    redirect_uri: redirectUri(),
     response_type: 'code',
     scope: 'identify role_connections.write',
     state: state,
   });
 
-  // State'i cookie'ye kaydet (CSRF koruması)
-  res.cookie('clientState', state, { maxAge: 1000 * 60 * 5, signed: false });
+  // Store the state in a short-lived cookie; it is checked in the callback (CSRF protection)
+  res.cookie('clientState', state, {
+    maxAge: 1000 * 60 * 5,
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: (process.env.BASE_URL || '').startsWith('https://'),
+  });
   res.redirect(`https://discord.com/api/oauth2/authorize?${params}`);
 });
 
 // OAuth2 callback
 app.get('/linked-role/callback', async (req, res) => {
   try {
-    const { code } = req.query;
+    const { code, state } = req.query;
+
+    // Reject the request unless the state matches the one we issued
+    const expectedState = readCookie(req, 'clientState');
+    res.clearCookie('clientState');
+    if (!state || !expectedState || state !== expectedState) {
+      return res.status(403).send('Geçersiz veya süresi dolmuş doğrulama isteği. Lütfen tekrar deneyin.');
+    }
 
     if (!code) {
       return res.status(400).send('Yetkilendirme kodu bulunamadı.');
     }
 
-    // Token al
+    // Exchange the authorization code for an access token
     const tokenResponse = await fetch('https://discord.com/api/v10/oauth2/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -126,7 +153,7 @@ app.get('/linked-role/callback', async (req, res) => {
         client_secret: process.env.DISCORD_CLIENT_SECRET,
         grant_type: 'authorization_code',
         code: code,
-        redirect_uri: process.env.DISCORD_REDIRECT_URI || `${process.env.BASE_URL}/linked-role/callback`,
+        redirect_uri: redirectUri(),
       }),
     });
 
@@ -136,20 +163,20 @@ app.get('/linked-role/callback', async (req, res) => {
       return res.status(400).send('Token alınamadı.');
     }
 
-    // Kullanıcı bilgilerini al
+    // Fetch the user's profile
     const userResponse = await fetch('https://discord.com/api/v10/users/@me', {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
 
     const user = await userResponse.json();
 
-    // Bağlı rol metadata'sını güncelle
+    // Update the user's linked role metadata
     const metadata = {
       platform_name: 'CodderDragon Doğrulama',
       platform_username: user.username,
       metadata: {
-        verified: 1, // boolean: doğrulandı
-        joined_at: new Date().toISOString(), // tarih: ne zaman katıldı
+        verified: 1, // boolean: user passed verification
+        joined_at: new Date().toISOString(), // datetime: when the user verified
       },
     };
 
@@ -185,48 +212,37 @@ app.get('/linked-role/callback', async (req, res) => {
       </html>
     `);
   } catch (error) {
-    console.error('Linked Role hatası:', error);
+    console.error('Linked role error:', error);
     res.status(500).send('Bir hata oluştu.');
   }
 });
 
 // ─────────────────────────────────────────────────────────
-// 3) HİZMET KOŞULLARI (Terms of Service)
-//    Discord Developer Portal → URL: https://senin-domain.com/terms
+// 3) TERMS OF SERVICE
+//    Discord Developer Portal → Terms of Service URL: https://your-domain.com/terms
 // ─────────────────────────────────────────────────────────
 app.get('/terms', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'terms.html'));
 });
 
 // ─────────────────────────────────────────────────────────
-// 4) GİZLİLİK POLİTİKASI (Privacy Policy)
-//    Discord Developer Portal → URL: https://senin-domain.com/privacy
+// 4) PRIVACY POLICY
+//    Discord Developer Portal → Privacy Policy URL: https://your-domain.com/privacy
 // ─────────────────────────────────────────────────────────
 app.get('/privacy', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'privacy.html'));
 });
 
-// Statik dosyalar
+// Static files
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Ana sayfa
+// Home page
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Sunucuyu başlat
+// Start the server
 app.listen(PORT, () => {
-  console.log(`
-╔══════════════════════════════════════════════════════════╗
-║         🐉 CodderDragon Bot Doğrulama Sunucusu         ║
-╠══════════════════════════════════════════════════════════╣
-║  Port: ${String(PORT).padEnd(49)}║
-║                                                          ║
-║  Endpoint'ler:                                           ║
-║  • Etkileşim:     /interactions                          ║
-║  • Bağlı Roller:  /linked-role                           ║
-║  • Hizmet Koşul.: /terms                                 ║
-║  • Gizlilik Pol.: /privacy                               ║
-╚══════════════════════════════════════════════════════════╝
-  `);
+  console.log(`CodderDragon verification server listening on port ${PORT}`);
+  console.log('Endpoints: /interactions  /linked-role  /terms  /privacy');
 });

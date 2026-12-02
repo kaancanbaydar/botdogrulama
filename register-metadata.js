@@ -1,8 +1,8 @@
 /**
- * Bağlı Roller (Linked Roles) Metadata Kaydı
- * 
- * Bu scripti bir kez çalıştırarak Discord'a bağlı rol metadata'larını kaydet.
- * Çalıştırmak için: node register-metadata.js
+ * Linked Roles metadata registration
+ *
+ * Run this script once to register the linked role metadata schema with Discord.
+ * Usage: node register-metadata.js   (or: npm run register)
  */
 
 require('dotenv').config();
@@ -36,11 +36,11 @@ async function registerMetadata() {
 
   if (response.ok) {
     const data = await response.json();
-    console.log('✅ Bağlı Rol metadata başarıyla kaydedildi!');
+    console.log('✅ Linked role metadata registered successfully');
     console.log(JSON.stringify(data, null, 2));
   } else {
     const text = await response.text();
-    console.error('❌ Hata:', response.status, text);
+    console.error('❌ Error:', response.status, text);
   }
 }
 

@@ -1,84 +1,112 @@
-# 🐉 CodderDragon Bot Doğrulama
+# CodderDragon Discord Verification Bot
 
-Discord bot uygulaması için gerekli tüm endpoint'leri içeren sunucu.
+A small Express server that provides every HTTP endpoint a Discord application needs for member verification: an interactions endpoint for slash commands and buttons, a Linked Roles verification flow, and hosted Terms of Service and Privacy Policy pages.
 
-## 📁 Dosya Yapısı
+> The bot's in-server messages and legal pages are in Turkish because it serves a Turkish community. Code and documentation are in English.
 
-```
-botdogrulama/
-├── server.js               # Ana sunucu (tüm endpoint'ler)
-├── register-metadata.js    # Bağlı rol metadata kaydı (1 kez çalıştır)
-├── package.json
-├── .env.example            # Ortam değişkenleri şablonu
-├── .gitignore
-└── public/
-    ├── index.html          # Ana sayfa
-    ├── terms.html          # Hizmet Koşulları
-    └── privacy.html        # Gizlilik Politikası
-```
+## Features
 
-## 🔗 Endpoint'ler
+- **Interactions endpoint** with request signature verification (`discord-interactions`)
+  - `/dogrula` – verifies the member (ephemeral reply)
+  - `/bilgi` – shows bot info
+  - `verify_button` component and modal submit handling
+- **Linked Roles** OAuth2 flow that writes `verified` and `joined_at` metadata to the user's role connection, with CSRF-protected `state` validation
+- **Terms of Service** and **Privacy Policy** pages served from `/terms` and `/privacy`
+- Static copies of the pages at the repository root so they can also be served by GitHub Pages
+- No database: nothing is stored server-side
 
-| Endpoint | URL | Açıklama |
-|----------|-----|----------|
-| **Etkileşim Bitiş Noktası** | `/interactions` | Discord etkileşimlerini HTTP POST ile alır |
-| **Bağlı Roller Doğrulama** | `/linked-role` | OAuth2 ile bağlı rol doğrulaması |
-| **Hizmet Koşulları** | `/terms` | Hizmet koşulları sayfası |
-| **Gizlilik Politikası** | `/privacy` | Gizlilik politikası sayfası |
+## Endpoints
 
-## 🚀 Kurulum
+| Path | Method | Purpose |
+|---|---|---|
+| `/interactions` | POST | Receives Discord interactions (PING, slash commands, components, modals) |
+| `/linked-role` | GET | Starts the Linked Roles OAuth2 flow |
+| `/linked-role/callback` | GET | OAuth2 callback, validates `state` and updates role connection metadata |
+| `/terms` | GET | Terms of Service page |
+| `/privacy` | GET | Privacy Policy page |
+| `/` | GET | Landing page |
 
-### 1. Bağımlılıkları yükle
+## Requirements
+
+- Node.js 18 or newer (uses the built-in `fetch`)
+- A Discord application from the [Developer Portal](https://discord.com/developers/applications)
+- A public HTTPS URL for the server (a hosting provider, or a tunnel such as `cloudflared` for local testing)
+
+## Installation
+
 ```bash
+git clone https://github.com/kaancanbaydar/discord-verification-bot.git
+cd discord-verification-bot
 npm install
-```
-
-### 2. `.env` dosyasını oluştur
-```bash
 cp .env.example .env
 ```
-`.env` dosyasını düzenle ve Discord uygulama bilgilerini gir.
 
-### 3. Sunucuyu başlat
+Fill in `.env`:
+
+| Variable | Where to find it |
+|---|---|
+| `DISCORD_APP_ID` | General Information → Application ID |
+| `DISCORD_PUBLIC_KEY` | General Information → Public Key |
+| `DISCORD_BOT_TOKEN` | Bot → Reset Token |
+| `DISCORD_CLIENT_SECRET` | OAuth2 → Client Secret |
+| `PORT` | Port the server listens on (default `3000`) |
+| `BASE_URL` | Public HTTPS URL of your deployment |
+| `DISCORD_REDIRECT_URI` | `BASE_URL` + `/linked-role/callback` (optional, this is the default) |
+
+## Usage
+
+Start the server:
+
 ```bash
-npm start
+npm start        # production
+npm run dev      # restarts automatically on file changes
 ```
 
-### 4. Bağlı Rol Metadata Kaydı (1 kez)
+Register the Linked Roles metadata schema once per application:
+
 ```bash
-node register-metadata.js
+npm run register
 ```
 
-## ☁️ Deploy (Yayınlama)
+## Discord Developer Portal setup
 
-### Railway ile Deploy
-1. [railway.app](https://railway.app) adresine git
-2. GitHub repo'nu bağla
-3. `.env` değişkenlerini Railway'de ayarla
-4. Deploy et → otomatik URL alırsın
+After deploying, enter these URLs in your application settings:
 
-### Render ile Deploy
-1. [render.com](https://render.com) adresine git
-2. "New Web Service" → GitHub repo'nu seç
-3. Build Command: `npm install`
-4. Start Command: `node server.js`
-5. Ortam değişkenlerini ekle
+| Setting | Value |
+|---|---|
+| General Information → Interactions Endpoint URL | `https://your-domain.com/interactions` |
+| General Information → Linked Roles Verification URL | `https://your-domain.com/linked-role` |
+| General Information → Terms of Service URL | `https://your-domain.com/terms` |
+| General Information → Privacy Policy URL | `https://your-domain.com/privacy` |
+| OAuth2 → Redirects | `https://your-domain.com/linked-role/callback` |
 
-### Vercel ile Deploy
-1. `vercel.json` dosyası oluştur
-2. `vercel deploy` komutunu çalıştır
+Discord sends a PING to the interactions URL when you save it; the server must be running for the save to succeed.
 
-## ⚙️ Discord Developer Portal Ayarları
+## Deployment
 
-Deploy ettikten sonra aldığın URL'yi Discord Developer Portal'da şu alanlara yaz:
+Any Node.js host works. Set the environment variables from `.env` in the host's dashboard.
 
-| Alan | URL |
-|------|-----|
-| **Interactions Endpoint URL** | `https://senin-domain.com/interactions` |
-| **Linked Roles Verification URL** | `https://senin-domain.com/linked-role` |
-| **Terms of Service URL** | `https://senin-domain.com/terms` |
-| **Privacy Policy URL** | `https://senin-domain.com/privacy` |
+- **Railway:** New Project → Deploy from GitHub repo → add variables → deploy.
+- **Render:** New Web Service → select the repo → Build `npm install`, Start `npm start` → add variables.
+- **Your own VPS:** run with a process manager such as `pm2 start server.js --name verify-bot` behind an HTTPS reverse proxy (Caddy or Nginx).
 
-## 📝 Lisans
+## Project Structure
 
-© 2026 CodderDragon. Tüm hakları saklıdır.
+```
+.
+├── server.js               # Express server with all endpoints
+├── register-metadata.js    # One-time Linked Roles metadata registration
+├── package.json
+├── .env.example            # Environment variable template
+├── public/                 # Pages served by the Express server
+│   ├── index.html
+│   ├── terms.html
+│   └── privacy.html
+├── index.html              # Same pages at the root for GitHub Pages
+├── terms.html
+└── privacy.html
+```
+
+## License
+
+[MIT](LICENSE) © 2026 Kaan Can Baydar
